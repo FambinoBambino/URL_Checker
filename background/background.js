@@ -363,6 +363,55 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     //     sendResponse({ queued: true, count: urls.length });
     //     return;
     // }
+    if (message.action === "cancelScan") 
+    {
+      const urlToDelete = message.url_to_delete;
+      const controller = controllerMap.get(message.folderId)?.get(urlToDelete);
+      // const controller = controllerMap.get(message.folderId)?.get(message.urlLink)?.get("controller");
+
+      if (controller) 
+      {
+        controller.abort();
+        notifyUser(
+          "Scan Cancelled",
+          `The scan for ${urlToDelete} was cancelled due to link deletion.`,
+          "info",
+          5000,
+          false
+        );
+        // controllerMap.delete(message.urlLink);
+        controllerMap.get(message.folderId)?.delete(urlToDelete);
+
+
+        // const { folderData } = await browser.storage.local.get("folderData");
+        // const folders = folderData?.folders || [];
+
+        // // Array.find() returns the first element matching the condition
+        // const folder = folders.find((f) => f.id === message.folderId);
+        // if (!folder) {
+        //     console.warn("[background] Folder not found:", message.folderId);
+        //     return;
+        // }
+        // // Don't scan links that don't exist in folder, since they may have been deleted while in queue.
+        // if (!folder.urls.includes((entry) => entry.link === message.urlLink ))
+        //   console.log("[background] URL not found in folder, skipping scan:", message.urlLink);
+
+
+// scanFolderUrl is { type: "folder", urlLink: string, folderId: string, forceRescan: boolean }
+// const result = array.find(item =>
+//     item.urlLink === "meow" &&
+//     item.folderId === "bark" &&
+//     item.type === "folder"
+// );
+      }
+      for (let i = scanQueue.length - 1; i >= 0; i--) {
+        const task = scanQueue[i];
+        if (task.urlLink === urlToDelete && task.folderId === message.folderId && task.type === "folder") {
+          scanQueue.splice(i, 1);
+        }
+      }
+      return;
+    }
 });
 
 /* ==========================================================================
@@ -446,31 +495,34 @@ async function fetchVirusTotal(url, options, controllerSignal) {
 // In order to cancel the fetch request, I'll need the abort signal, original urlLink and folderId for the purpose of the map of controllers and 
 // to check whether the deleted link is currently being scanned, else we check if it's in queue, else we ignore the message and the link will just be removed from folder in popup.js
 
-    browser.runtime.onMessage.addListener((message) => {
-    //So, the only thing that needs to happen here is scan cancellation. Removal from queue is not necessary because the scan queue uses stack.shift which means current scan has already been removed.
+    // browser.runtime.onMessage.addListener((message) => {
+    // //So, the only thing that needs to happen here is scan cancellation. Removal from queue is not necessary because the scan queue uses stack.shift which means current scan has already been removed.
 
-    if (message.action === "cancelScan" && message.folderId === folderId && message.urlLink === urlLink) 
-    {
-      const controller = controllerMap.get(message.folderId)?.get(message.urlLink)?.get("controller");
+    // if (message.action === "cancelScan" && message.folderId === folderId && message.urlLink === urlLink) 
+    // {
+    //   const controller = controllerMap.get(message.folderId)?.get(message.urlLink)?.get("controller");
 
-      if (controller) {
-        controller.abort();
-        notifyUser(
-          "Scan Cancelled",
-          `The scan for ${message.urlLink} was cancelled due to link deletion.`,
-          "info",
-          2000,
-          false
-        );
-        controllerMap.delete(message.urlLink);
-        return null; // Return null to indicate that the fetch was cancelled
-      }
-    }
-    });
+    //   if (controller) {
+    //     controller.abort();
+    //     notifyUser(
+    //       "Scan Cancelled",
+    //       `The scan for ${message.urlLink} was cancelled due to link deletion.`,
+    //       "info",
+    //       2000,
+    //       false
+    //     );
+    //     controllerMap.delete(message.urlLink);
+    //     return null; // Return null to indicate that the fetch was cancelled
+    //   }
+    // }
+    // });
 
 
   try {
-    const response = await fetch(url, { controllerSignal }, options );
+    // const response = await fetch(url, { controllerSignal }, options );
+    // { ...options, ...(controllerSignal ? { signal: controllerSignal } : {}) }
+    const response = await fetch(url, { ...options, ...(controllerSignal ? { signal: controllerSignal } : {}) } );
+    // const response = await fetch(url, options );
 
     if (response.status === 429) {
       notifyUser(
@@ -513,6 +565,8 @@ async function fetchVirusTotal(url, options, controllerSignal) {
 
     return await response.json();
   } catch (err) {
+    if (err.name === "AbortError") return null;
+
     console.error("[background] VirusTotal API Fetch Error:", err);
     notifyUser(
       "Network Error",
@@ -613,9 +667,25 @@ async function getRecentUrlReport(urlToFetch, controllerSignal, urlLink, folderI
 
   const MAX_ATTEMPTS = 10;
   const POLL_INTERVAL_MS = 20000;
-  const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  const wait = (ms, signal) => new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timeoutId);
+      resolve();
+    };
+    const timeoutId = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    if (controllerSignal?.aborted) return null;
+
     const data = await fetchVirusTotal(urlToFetch, options, controllerSignal);
     if (!data) return null;
 
@@ -633,7 +703,8 @@ async function getRecentUrlReport(urlToFetch, controllerSignal, urlLink, folderI
         POLL_INTERVAL_MS,
         true
       );
-      await wait(POLL_INTERVAL_MS);
+      await wait(POLL_INTERVAL_MS, controllerSignal);
+      if (controllerSignal?.aborted) return null;
     }
   }
 
@@ -684,6 +755,31 @@ function enqueueScanTask(task) {
   processScanQueue();
 }
 
+
+// async function saveUrlToFolder(folderId, url) {
+//     try {
+//         const { folderData } = await browser.storage.local.get("folderData");
+//         const folders = folderData?.folders || [];
+
+//         // Array.find() returns the first element matching the condition
+//         const folder = folders.find((f) => f.id === folderId);
+//         if (!folder) {
+//             console.warn("[background] Folder not found:", folderId);
+//             return;
+//         }
+
+//         // Don't add duplicates
+//         if (!folder.urls.some((entry) => entry.link === url)) {
+//             folder.urls.push({ link: url, statsData: null, lastScanTime: null });
+//             await browser.storage.local.set({ folderData });
+//         } else {
+//             notifyUser("Duplicate URL", `This URL already exists in folder:  ${folder.name} `, "info", 4000, false);
+//         }
+//     } catch (err) {
+//         console.error("[background] Failed to save URL to folder:", err);
+//     }
+// }
+
 async function processScanQueue() {
   if (isProcessingQueue) return;
   isProcessingQueue = true;
@@ -694,19 +790,44 @@ async function processScanQueue() {
       if (currentTask.type === "single") {
         await executeSingleScan(currentTask.urlLink, currentTask.forceRescan);
       } else if (currentTask.type === "folder") {
+
+        // const { folderData } = await browser.storage.local.get("folderData");
+        // const folders = folderData?.folders || [];
+
+        // // Array.find() returns the first element matching the condition
+        // const folder = folders.find((f) => f.id === currentTask.folderId);
+        // if (!folder) {
+        //     console.warn("[background] Folder not found:", currentTask.folderId);
+        //     return;
+        // }
+        // // Don't scan links that don't exist in folder, since they may have been deleted while in queue.
+        // if (!folder.urls.includes((entry) => entry.link === currentTask.urlLink ))
+        //   console.log("[background] URL not found in folder, skipping scan:", currentTask.urlLink);
+        // else
+        // {
         // controllerMap.set(`${currentTask.folderId}-${currentTask.urlLink}`, new AbortController());
-        controllerMap.set(currentTask.folderId, new Map());
-        tempController = new AbortController();
+        if (!controllerMap.has(currentTask.folderId))
+          controllerMap.set(currentTask.folderId, new Map());
+        const tempController = new AbortController();
         // controllerMap.get(currentTask.urlLink).set("controller", tempController);
         controllerMap.get(currentTask.folderId).set(currentTask.urlLink, tempController);
-        tempSignal = tempController.signal;
+        const tempSignal = tempController.signal;
         await executeFolderScan(currentTask.urlLink, currentTask.folderId, currentTask.forceRescan, tempSignal); //Need to pass signal here to executeFolderScan() and then to getRecentUrlReport() so that the fetch can be aborted if the link is deleted.
         //make new AbortController() here for each folder scan, and then add a runtime.onMessage listener to listen for cancellation requests. If a cancellation request is received, call controller.abort() to cancel the fetch request in getRecentUrlReport().
         // I'll need to use a map for the controllers, so something like <folderId, <urlLink,controller>>. Then when a cancellation request is received, check if the folderId and urlLink match, and if so, call controller.abort() and remove the task from the queue.
-
+        // }
       }
     } catch (err) {
       console.error("[background] Error executing scan task:", err);
+    }
+    finally {
+      // Clean up the controller after the scan is complete or aborted
+      if (currentTask.type === "folder" && controllerMap.has(currentTask.folderId)) {
+        controllerMap.get(currentTask.folderId).delete(currentTask.urlLink);
+        if (controllerMap.get(currentTask.folderId).size === 0) {
+          controllerMap.delete(currentTask.folderId);
+        }
+      }
     }
   }
 
@@ -790,14 +911,16 @@ async function executeFolderScan(urlLink, folderId, forceRescan = false, control
 
   const urlId = getBase64CachedUrlId(urlLink);
   const latestAnalysisJSON = await checkCachedUrlReport(urlId); // 1st scan type which can be ignored for link deletion purposes
-  if (!latestAnalysisJSON) return;
+  if (!latestAnalysisJSON || controllerSignal?.aborted) return;
 
   let statsData;
 
   if (latestAnalysisJSON.notFound) {
     let requestJSON = await submitNewUrlScan(urlLink); // This can also be ignored since it doesn't actually scan the link, it just returns the VirusTotal URL for the link.
+    if (controllerSignal?.aborted) return;
     if (!requestJSON || !requestJSON.data?.links?.self) {
       requestJSON = await requestURL_Rescan(urlId); // Can be ignored since it's just returning a unique URl for the purpose of triggering a rescan in the following getRecentUrlReport()
+      if (controllerSignal?.aborted) return;
     }
     if (!requestJSON || !requestJSON.data?.links?.self) return;
     const tempJSON = await getRecentUrlReport(requestJSON.data.links.self, controllerSignal, urlLink, folderId); // The only scan type that will be needed to be interrupted is the rescan, since the other three are just checking for cached data and not actually scanning.
@@ -807,13 +930,13 @@ async function executeFolderScan(urlLink, folderId, forceRescan = false, control
     statsData = latestAnalysisJSON.data.attributes.last_analysis_stats;
   } else {
     const requestJSON = await requestURL_Rescan(urlId);
-    if (!requestJSON || !requestJSON.data?.links?.self) return;
+    if (!requestJSON || !requestJSON.data?.links?.self || controllerSignal?.aborted) return;
     const tempJSON = await getRecentUrlReport(requestJSON.data.links.self, controllerSignal, urlLink, folderId);
     if (!tempJSON || !tempJSON.data?.attributes?.stats) return;
     statsData = tempJSON.data.attributes.stats;
   } // 4 different scan types
 
-  if (!statsData) return;
+  if (!statsData || controllerSignal?.aborted) return;
 
   entry.statsData = statsData;
   entry.lastScanTime = Date.now();

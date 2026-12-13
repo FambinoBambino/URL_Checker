@@ -78,6 +78,16 @@ const toastContainer = document.getElementById("toast-container");
 function showToast(title, message, type = "error", duration = 6000) {
   if (!toastContainer) return;
 
+  // Clear stale progress toasts when a scan is cancelled
+  if (title === "Scan Cancelled") {
+    toastContainer.querySelectorAll(".toast").forEach((existingToast) => {
+      const existingTitle = existingToast.querySelector(".toast-title")?.textContent;
+      if (existingTitle === "Poll Status" || existingTitle === "Scan Started") {
+        existingToast.remove();
+      }
+    });
+  }
+
   const toast = document.createElement("div");
   toast.className = `toast toast-${type}`;
 
