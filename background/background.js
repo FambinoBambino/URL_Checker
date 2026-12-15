@@ -207,7 +207,7 @@ buildContextMenu();
      - "save-to-folder-*"   (submenu)      → save URL to specific folder directly
    ========================================================================== */
 if (menusAPI) {
-    menusAPI.onClicked.addListener((info, tab) => {
+    menusAPI.onClicked.addListener((info) => {
         // Decide which URL to save:
         // - If the user right-clicked on a link, save the LINK's URL (info.linkUrl)
         // - If they right-clicked on the page background, save the PAGE's URL (info.pageUrl)
@@ -367,7 +367,6 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     {
       const urlToDelete = message.url_to_delete;
       const controller = controllerMap.get(message.folderId)?.get(urlToDelete);
-      // const controller = controllerMap.get(message.folderId)?.get(message.urlLink)?.get("controller");
 
       if (controller) 
       {
@@ -379,30 +378,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
           5000,
           false
         );
-        // controllerMap.delete(message.urlLink);
         controllerMap.get(message.folderId)?.delete(urlToDelete);
-
-
-        // const { folderData } = await browser.storage.local.get("folderData");
-        // const folders = folderData?.folders || [];
-
-        // // Array.find() returns the first element matching the condition
-        // const folder = folders.find((f) => f.id === message.folderId);
-        // if (!folder) {
-        //     console.warn("[background] Folder not found:", message.folderId);
-        //     return;
-        // }
-        // // Don't scan links that don't exist in folder, since they may have been deleted while in queue.
-        // if (!folder.urls.includes((entry) => entry.link === message.urlLink ))
-        //   console.log("[background] URL not found in folder, skipping scan:", message.urlLink);
-
-
-// scanFolderUrl is { type: "folder", urlLink: string, folderId: string, forceRescan: boolean }
-// const result = array.find(item =>
-//     item.urlLink === "meow" &&
-//     item.folderId === "bark" &&
-//     item.type === "folder"
-// );
       }
       for (let i = scanQueue.length - 1; i >= 0; i--) {
         const task = scanQueue[i];
@@ -435,7 +411,7 @@ async function notifyUser(title, message, type = "info", duration = 6000, isScan
     }
   });
 
-  try {// example of runtime.sendMessage()
+  try {
     const response = await browser.runtime.sendMessage({
       action: "showToast",
       title,
@@ -492,37 +468,8 @@ function getHoursAgo(unixTimestamp) {
 }
 
 async function fetchVirusTotal(url, options, controllerSignal) {
-// In order to cancel the fetch request, I'll need the abort signal, original urlLink and folderId for the purpose of the map of controllers and 
-// to check whether the deleted link is currently being scanned, else we check if it's in queue, else we ignore the message and the link will just be removed from folder in popup.js
-
-    // browser.runtime.onMessage.addListener((message) => {
-    // //So, the only thing that needs to happen here is scan cancellation. Removal from queue is not necessary because the scan queue uses stack.shift which means current scan has already been removed.
-
-    // if (message.action === "cancelScan" && message.folderId === folderId && message.urlLink === urlLink) 
-    // {
-    //   const controller = controllerMap.get(message.folderId)?.get(message.urlLink)?.get("controller");
-
-    //   if (controller) {
-    //     controller.abort();
-    //     notifyUser(
-    //       "Scan Cancelled",
-    //       `The scan for ${message.urlLink} was cancelled due to link deletion.`,
-    //       "info",
-    //       2000,
-    //       false
-    //     );
-    //     controllerMap.delete(message.urlLink);
-    //     return null; // Return null to indicate that the fetch was cancelled
-    //   }
-    // }
-    // });
-
-
   try {
-    // const response = await fetch(url, { controllerSignal }, options );
-    // { ...options, ...(controllerSignal ? { signal: controllerSignal } : {}) }
     const response = await fetch(url, { ...options, ...(controllerSignal ? { signal: controllerSignal } : {}) } );
-    // const response = await fetch(url, options );
 
     if (response.status === 429) {
       notifyUser(
@@ -535,8 +482,6 @@ async function fetchVirusTotal(url, options, controllerSignal) {
       return null;
     }
 
-    // After changes, scan is failing and giving this response. It first give toast of 'Scan Started' and then 'Invalid API Key' and that's it, even though
-    // the API key is valid. 
     if (response.status === 401 || response.status === 403) {
       notifyUser(
         "Invalid API Key",
@@ -577,13 +522,7 @@ async function fetchVirusTotal(url, options, controllerSignal) {
     );
     return null;
   }
-}// Need to add a response for cancellation due to link deletion?
-
-// Need to cancel the fetch using the abort signal from the AbortController. The fetchVirusTotal() 
-// function will need to accept an additional parameter for the signal, and then pass that signal to the fetch() call. 
-// Then, when a cancellation request is received, we can call controller.abort() to cancel the fetch request.
-
-// This is also where the message will be listened for.
+}
 
 async function checkCachedUrlReport(urlId) {
   const apiKey = await getApiKey();
@@ -633,26 +572,6 @@ async function requestURL_Rescan(urlId) {
 }
 
 async function getRecentUrlReport(urlToFetch, controllerSignal, urlLink, folderId) {
-
-  // browser.runtime.onMessage.addListener((message) => {
-  //   //So, the only thing that needs to happen here is scan cancellation. Removal from queue is not necessary because the scan queue uses stack.shift which means current scan has already been removed.
-
-  //   if (message.action === "cancelScan" && message.urlLink === urlToFetch) {
-  //     const controller = controllerMap.get(message.urlLink)?.get("controller");
-  //     if (controller) {
-  //       controller.abort();
-  //       notifyUser(
-  //         "Scan Cancelled",
-  //         `The scan for ${message.urlLink} was cancelled due to link deletion.`,
-  //         "info",
-  //         6000,
-  //         false
-  //       );
-  //       controllerMap.delete(message.urlLink);
-  //     }
-  //   }
-  // });
-
 
   const apiKey = await getApiKey();
   if (!apiKey) return null;
@@ -716,69 +635,22 @@ async function getRecentUrlReport(urlToFetch, controllerSignal, urlLink, folderI
     false
   );
   return null;
-}// Here is the scan that needs to be interrupted if the link is deleted, since it is the only scan type that actually scans the link and not just checks for cached data.
-// I'll add an abort controller here and add corresponding notification that scan was cancelled due to link deletion.
-// Here I'll add a runtime.onMessage listener -- for cancelling the scan and removing it from the queue if necessary. I'll also need to send the URL so it can verify it's removing the correct URL, although I need to investigate (requestJSON.data.links.self) to see if that is the correct URL to use for verification.
-// Need to add a .finally() block to clear the messages?
-
-// It's either this function or fetchVirusTotal() that needs to be interrupted...
-
-/*
-⚠️ Important: A controller can only be used once. Once aborted, it stays aborted forever. That's why fetchVideo() creates a new AbortController every time it's called.
-
-  let controller;
-  let progressAnim;
-  let animCount = 0;
-
-  function fetchVideo() {
-    controller = new AbortController();
-    const signal = controller.signal;
-    downloadBtn.classList.add('hidden');
-    abortBtn.classList.remove('hidden');
-
-*/
+}
 
 
 // ── FIFO Scan Queue ──────────────────────────────────────────────────
 const scanQueue = [];
 let isProcessingQueue = false; 
 // ^will need this to check for in-process scan when deleting link using urlLink, but if deleting a folder, then use folderId
-// Can declare AbortController here alongside other 'global' variables.
 const controllerMap = new Map(); // Map to store AbortControllers for each folder scan, keyed by folderId and urlLink
 
 function enqueueScanTask(task) { 
-  // Likely need to make changes here: 
   // Structure of a task object: { type: "single" | "folder", urlLink: string, folderId?: string, forceRescan?: boolean }
   // scanSingleUrl is { type: "single", urlLink: string, forceRescan: boolean }
   // scanFolderUrl is { type: "folder", urlLink: string, folderId: string, forceRescan: boolean }
   scanQueue.push(task);
   processScanQueue();
 }
-
-
-// async function saveUrlToFolder(folderId, url) {
-//     try {
-//         const { folderData } = await browser.storage.local.get("folderData");
-//         const folders = folderData?.folders || [];
-
-//         // Array.find() returns the first element matching the condition
-//         const folder = folders.find((f) => f.id === folderId);
-//         if (!folder) {
-//             console.warn("[background] Folder not found:", folderId);
-//             return;
-//         }
-
-//         // Don't add duplicates
-//         if (!folder.urls.some((entry) => entry.link === url)) {
-//             folder.urls.push({ link: url, statsData: null, lastScanTime: null });
-//             await browser.storage.local.set({ folderData });
-//         } else {
-//             notifyUser("Duplicate URL", `This URL already exists in folder:  ${folder.name} `, "info", 4000, false);
-//         }
-//     } catch (err) {
-//         console.error("[background] Failed to save URL to folder:", err);
-//     }
-// }
 
 async function processScanQueue() {
   if (isProcessingQueue) return;
@@ -790,32 +662,12 @@ async function processScanQueue() {
       if (currentTask.type === "single") {
         await executeSingleScan(currentTask.urlLink, currentTask.forceRescan);
       } else if (currentTask.type === "folder") {
-
-        // const { folderData } = await browser.storage.local.get("folderData");
-        // const folders = folderData?.folders || [];
-
-        // // Array.find() returns the first element matching the condition
-        // const folder = folders.find((f) => f.id === currentTask.folderId);
-        // if (!folder) {
-        //     console.warn("[background] Folder not found:", currentTask.folderId);
-        //     return;
-        // }
-        // // Don't scan links that don't exist in folder, since they may have been deleted while in queue.
-        // if (!folder.urls.includes((entry) => entry.link === currentTask.urlLink ))
-        //   console.log("[background] URL not found in folder, skipping scan:", currentTask.urlLink);
-        // else
-        // {
-        // controllerMap.set(`${currentTask.folderId}-${currentTask.urlLink}`, new AbortController());
         if (!controllerMap.has(currentTask.folderId))
           controllerMap.set(currentTask.folderId, new Map());
         const tempController = new AbortController();
-        // controllerMap.get(currentTask.urlLink).set("controller", tempController);
         controllerMap.get(currentTask.folderId).set(currentTask.urlLink, tempController);
         const tempSignal = tempController.signal;
-        await executeFolderScan(currentTask.urlLink, currentTask.folderId, currentTask.forceRescan, tempSignal); //Need to pass signal here to executeFolderScan() and then to getRecentUrlReport() so that the fetch can be aborted if the link is deleted.
-        //make new AbortController() here for each folder scan, and then add a runtime.onMessage listener to listen for cancellation requests. If a cancellation request is received, call controller.abort() to cancel the fetch request in getRecentUrlReport().
-        // I'll need to use a map for the controllers, so something like <folderId, <urlLink,controller>>. Then when a cancellation request is received, check if the folderId and urlLink match, and if so, call controller.abort() and remove the task from the queue.
-        // }
+        await executeFolderScan(currentTask.urlLink, currentTask.folderId, currentTask.forceRescan, tempSignal);
       }
     } catch (err) {
       console.error("[background] Error executing scan task:", err);
@@ -833,17 +685,6 @@ async function processScanQueue() {
 
   isProcessingQueue = false;
 }
-
-// const users = new Map();
-
-// users.set("user1", new Map());
-// users.set("user2", new Map());
-
-// users.get("user1").set("name", "John");
-// users.get("user1").set("age", 25);
-
-// users.get("user2").set("name", "Sarah");
-// users.get("user2").set("age", 30);
 
 async function executeSingleScan(urlLink, forceRescan = false) {
   notifyUser("Scan Started", `Scanning ${urlLink} in background...`, "info", 4000, true);
@@ -949,7 +790,7 @@ async function executeFolderScan(urlLink, folderId, forceRescan = false, control
     8000,
     false
   );
-} // Here is where the actual scan for the folder link is done and which needs to be interrupted if the link is deleted.
+}
 
 // ── Storage change listener ─────────────────────────────────────────
 // Rebuild context menus when folder data changes (e.g., user creates or

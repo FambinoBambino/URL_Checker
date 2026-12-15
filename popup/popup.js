@@ -55,7 +55,6 @@ const scanResultCard = document.getElementById("scan-result-card");
 const scanVerdictBadge = document.getElementById("scan-verdict-badge"); // Initially hidden
 const scanResultStatus = document.getElementById("scan-result-status");
 const btnOpenVT = document.getElementById("btn-open-vt"); // Initially hidden
-// const scanResultDetails = document.getElementById("scan-result-details"); // Initially hidden
 const statMalicious = document.getElementById("stat-malicious");
 const statSuspicious = document.getElementById("stat-suspicious");
 const statUndetected = document.getElementById("stat-undetected");
@@ -686,144 +685,15 @@ function renderUrlList() {
     deleteBtn.title = "Remove URL";
     deleteBtn.addEventListener("click", async (e) => {
       // e.preventDefault(); Likely don't need preventDefault() since it's not inside something like a form that defaults to submit.
-      // await browser.runtime.sendMessage({ action: "cancelScan" }); // First, cancel scan, then stop propagationa and delete link.
       await browser.runtime.sendMessage
       ({
         action: "cancelScan",
         folderId: activeFolderId,
         url_to_delete: urlLink
       });
-      e.stopPropagation(); // Can try to comment out and test, but this will likely be needed since it could trigger dropdown toggle or link click.
+      // e.stopPropagation(); // Can try to comment out and test, but this will likely be needed since it could trigger dropdown toggle or link click.
       deleteUrlFromFolder(urlLink);
     });
-    // CHANGE: Need to remove the link from the scan queue if it's currently queued or being scanned.
-    // Here is where I send the message? Not the delete function itself?
-    // Here I add the browser.runtime.sendMessage() -- to the deleteUrlFromFolder() function, so that it can be called when the URL is deleted from the folder. This way, if the URL is in the scan queue, it will be removed from there as well.
-
-
-
-/*
-
-### Terminology Dictionary
-
-* **Background Script / Service Worker**: A JavaScript file that runs independently of the popup UI. In Manifest V3 (which your extension uses), this is declared in `manifest.json` under `"background"`. It stays alive even when the popup is closed, though it may be suspended after a period of inactivity and woken up by events.
-* **Message Passing (`browser.runtime.sendMessage` / `onMessage`)**: The built-in communication channel between different parts of a browser extension (popup ↔ background). Since the popup and background script run in separate contexts, they cannot directly call each other's functions — they must send serializable messages (plain objects) back and forth.
-* **`browser.notifications.create()`**: A WebExtensions API that displays native OS-level notification banners (the same kind you see from Slack, Discord, etc.) even when the browser is minimized.
-* **Event-Driven Wake-Up**: In MV3, the background script is not permanently running. The browser suspends it after ~30 seconds of inactivity. However, it automatically wakes up when it receives a message, an alarm fires, or another registered event triggers.
-* **`browser.alarms`**: A WebExtensions API that schedules periodic or one-time wake-up events for the background script, similar to a cron job. Useful for rate-limited sequential processing.
-
----
-
-### Architecture Overview
-
-```
-┌─────────────────────────┐          ┌──────────────────────────────────┐
-│       POPUP (UI)        │          │     BACKGROUND SCRIPT            │
-│                         │          │     (background.js)              │
-│  User clicks            │  ──┐     │                                  │
-│  "Scan All Links"       │    │     │  Receives message with URL list   │
-│                         │    │     │  Processes URLs one at a time     │
-│  Shows "Scanning..."    │    │     │  Respects 4 req/min rate limit   │
-│  badge or progress      │    │     │  Stores results in storage       │
-│                         │    │     │                                  │
-│  (User closes popup)    │    │     │  Still running! ✅                │
-│                         │    │     │                                  │
-│  (User re-opens popup)  │    │     │  Sends notification when done    │
-│  Reads results from     │  ◄─┘     │                                  │
-│  storage and displays   │          │                                  │
-└─────────────────────────┘          └──────────────────────────────────┘
-         ▲                                        │
-         │        browser.runtime.sendMessage      │
-         └─────────────────────────────────────────┘
-```
-
----
-
-### How Each Piece Works
-
-#### 1. Popup → Background (Trigger the Scan)
-When the user clicks "Scan All Links," the popup sends a message to the background script containing the list of URLs to scan:
-
-```javascript
-// In popup.js — sends the job to background.js
-browser.runtime.sendMessage({
-  action: "scanFolder",
-  folderId: activeFolderId,
-  urls: ["https://example.com", "https://test.com", ...]
-});
-```
-
-#### 2. Background Script (Processes the Queue)
-`background.js` listens for that message, iterates through the URLs respecting the rate limit, and stores results as it goes:
-
-```javascript
-// In background.js — listens for scan requests
-browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.action === "scanFolder") {
-    // Process URLs sequentially with rate limiting
-    // Store each result to browser.storage.local as it completes
-    // Send notification when all done
-  }
-});
-
-
-
-browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-
-    // Rebuild context menus when the user changes the menu mode in settings.
-    if (message.action === "rebuildMenus") {
-        buildContextMenu();
-        return;
-    }
-
-    if (message.action === "getSettings") {
-        return browser.storage.local.get(["extensionEnabled", "folderData"]);
-    }
-
-    if (message.action === "scanSingleUrl") {
-        enqueueScanTask({ type: "single", urlLink: message.urlLink, forceRescan: message.forceRescan });
-        sendResponse({ queued: true }); // Do these serve any purpose? popup.js doesn't seem to make any use of it.
-        return;
-    } // popup.js correlation is at lines 1074-1089 with line 1083 being the exact use of "scanSingleUrl"
-
-    if (message.action === "scanFolderUrl") {
-        enqueueScanTask({ type: "folder", urlLink: message.urlLink, folderId: message.folderId, forceRescan: message.forceRescan });
-        sendResponse({ queued: true });
-        return;
-    } // popup.js correlation is at lines 783-807 with line 802 being the exact use of "scanFolderUrl"
-
-    // This has no real use right now, only added due to future ideas.
-
-    // if (message.action === "scanFolderBatch") {
-    //     const urls = message.urls || [];
-    //     urls.forEach((urlLink) => {
-    //         enqueueScanTask({ type: "folder", urlLink, folderId: message.folderId, forceRescan: message.forceRescan });
-    //     });
-    //     sendResponse({ queued: true, count: urls.length });
-    //     return;
-    // }
-});
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-*/
-
-
-
-
-
     actionsGroup.appendChild(dropdownBtn);
     actionsGroup.appendChild(deleteBtn); // investigate parent of delete button
     // Here we can see that the delete button is inside the actionsGroup and dropdown is a separate child from delete button, so stopPropagation is likely not needed.
@@ -932,7 +802,8 @@ function formatTimeAgo(timestampMs) {
  * @param {string} urlLink - The URL string to analyze
  * @param {HTMLElement} itemContainer - The .url-item DOM container box
  */
-async function scanAndPersistFolderUrl(urlLink, itemContainer, forceRescan = false) {
+async function scanAndPersistFolderUrl(urlLink, itemContainer, forceRescan = false) 
+{//  Scan function for folder links / folder URLs, sends message to background.js to handle the scan and persist the results.
   const folder = folderData.folders.find((f) => f.id === activeFolderId);
   if (!folder) return;
 
@@ -950,7 +821,7 @@ async function scanAndPersistFolderUrl(urlLink, itemContainer, forceRescan = fal
     folderId: activeFolderId,
     forceRescan: forceRescan
   });
-} //  Scan function for folder links / folder URLs, sends message to background.js to handle the scan and persist the results.
+}
 
 /**
  * Update the UI elements inside a URL container box with stats and scan time.
@@ -1023,8 +894,6 @@ async function deleteUrlFromFolder(urlLink) {
   await saveFolderData();
   renderUrlList();
 }
-// I'll send a message to background.js for cancelling the scan and removing it from queue, if necessary.
-// I may also need to send the URL so it can verify it's removing the correct URL, although I need to investigate (requestJSON.data.links.self)
 
 /* ==========================================================================
    SEARCH
@@ -1188,7 +1057,6 @@ function navigateToUrl(folderId, url) {
 const panels = {
   folders: panelFolders,
   url_check: panelURL_Check,
-  // image: panelImage,
 };
 
 tabButtons.forEach((btn) => {
