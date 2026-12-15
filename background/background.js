@@ -207,7 +207,7 @@ buildContextMenu();
      - "save-to-folder-*"   (submenu)      → save URL to specific folder directly
    ========================================================================== */
 if (menusAPI) {
-    menusAPI.onClicked.addListener((info, tab) => {
+    menusAPI.onClicked.addListener((info) => {
         // Decide which URL to save:
         // - If the user right-clicked on a link, save the LINK's URL (info.linkUrl)
         // - If they right-clicked on the page background, save the PAGE's URL (info.pageUrl)
@@ -343,23 +343,50 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message.action === "scanSingleUrl") {
         enqueueScanTask({ type: "single", urlLink: message.urlLink, forceRescan: message.forceRescan });
-        sendResponse({ queued: true });
+        sendResponse({ queued: true }); // Do these serve any purpose? popup.js doesn't seem to make any use of it.
         return;
-    }
+    } // popup.js correlation is at lines 1074-1089 with line 1083 being the exact use of "scanSingleUrl"
 
     if (message.action === "scanFolderUrl") {
         enqueueScanTask({ type: "folder", urlLink: message.urlLink, folderId: message.folderId, forceRescan: message.forceRescan });
         sendResponse({ queued: true });
         return;
-    }
+    } // popup.js correlation is at lines 783-807 with line 802 being the exact use of "scanFolderUrl"
 
-    if (message.action === "scanFolderBatch") {
-        const urls = message.urls || [];
-        urls.forEach((urlLink) => {
-            enqueueScanTask({ type: "folder", urlLink, folderId: message.folderId, forceRescan: message.forceRescan });
-        });
-        sendResponse({ queued: true, count: urls.length });
-        return;
+    // This has no real use right now, only added due to future ideas.
+
+    // if (message.action === "scanFolderBatch") {
+    //     const urls = message.urls || [];
+    //     urls.forEach((urlLink) => {
+    //         enqueueScanTask({ type: "folder", urlLink, folderId: message.folderId, forceRescan: message.forceRescan });
+    //     });
+    //     sendResponse({ queued: true, count: urls.length });
+    //     return;
+    // }
+    if (message.action === "cancelScan") 
+    {
+      const urlToDelete = message.url_to_delete;
+      const controller = controllerMap.get(message.folderId)?.get(urlToDelete);
+
+      if (controller) 
+      {
+        controller.abort();
+        notifyUser(
+          "Scan Cancelled",
+          `The scan for ${urlToDelete} was cancelled due to link deletion.`,
+          "info",
+          5000,
+          false
+        );
+        controllerMap.get(message.folderId)?.delete(urlToDelete);
+      }
+      for (let i = scanQueue.length - 1; i >= 0; i--) {
+        const task = scanQueue[i];
+        if (task.urlLink === urlToDelete && task.folderId === message.folderId && task.type === "folder") {
+          scanQueue.splice(i, 1);
+        }
+      }
+      return;
     }
 });
 
@@ -440,9 +467,9 @@ function getHoursAgo(unixTimestamp) {
   return Math.floor(difference / 3600);
 }
 
-async function fetchVirusTotal(url, options) {
+async function fetchVirusTotal(url, options, controllerSignal) {
   try {
-    const response = await fetch(url, options);
+    const response = await fetch(url, { ...options, ...(controllerSignal ? { signal: controllerSignal } : {}) } );
 
     if (response.status === 429) {
       notifyUser(
@@ -483,6 +510,8 @@ async function fetchVirusTotal(url, options) {
 
     return await response.json();
   } catch (err) {
+    if (err.name === "AbortError") return null;
+
     console.error("[background] VirusTotal API Fetch Error:", err);
     notifyUser(
       "Network Error",
@@ -542,7 +571,8 @@ async function requestURL_Rescan(urlId) {
   return await fetchVirusTotal(`https://www.virustotal.com/api/v3/urls/${urlId}/analyse`, options);
 }
 
-async function getRecentUrlReport(urlToFetch) {
+async function getRecentUrlReport(urlToFetch, controllerSignal, urlLink, folderId) {
+
   const apiKey = await getApiKey();
   if (!apiKey) return null;
 
@@ -556,10 +586,26 @@ async function getRecentUrlReport(urlToFetch) {
 
   const MAX_ATTEMPTS = 10;
   const POLL_INTERVAL_MS = 20000;
-  const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  const wait = (ms, signal) => new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timeoutId);
+      resolve();
+    };
+    const timeoutId = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const data = await fetchVirusTotal(urlToFetch, options);
+    if (controllerSignal?.aborted) return null;
+
+    const data = await fetchVirusTotal(urlToFetch, options, controllerSignal);
     if (!data) return null;
 
     const status = data?.data?.attributes?.status;
@@ -576,7 +622,8 @@ async function getRecentUrlReport(urlToFetch) {
         POLL_INTERVAL_MS,
         true
       );
-      await wait(POLL_INTERVAL_MS);
+      await wait(POLL_INTERVAL_MS, controllerSignal);
+      if (controllerSignal?.aborted) return null;
     }
   }
 
@@ -590,11 +637,17 @@ async function getRecentUrlReport(urlToFetch) {
   return null;
 }
 
+
 // ── FIFO Scan Queue ──────────────────────────────────────────────────
 const scanQueue = [];
-let isProcessingQueue = false;
+let isProcessingQueue = false; 
+// ^will need this to check for in-process scan when deleting link using urlLink, but if deleting a folder, then use folderId
+const controllerMap = new Map(); // Map to store AbortControllers for each folder scan, keyed by folderId and urlLink
 
-function enqueueScanTask(task) {
+function enqueueScanTask(task) { 
+  // Structure of a task object: { type: "single" | "folder", urlLink: string, folderId?: string, forceRescan?: boolean }
+  // scanSingleUrl is { type: "single", urlLink: string, forceRescan: boolean }
+  // scanFolderUrl is { type: "folder", urlLink: string, folderId: string, forceRescan: boolean }
   scanQueue.push(task);
   processScanQueue();
 }
@@ -609,10 +662,24 @@ async function processScanQueue() {
       if (currentTask.type === "single") {
         await executeSingleScan(currentTask.urlLink, currentTask.forceRescan);
       } else if (currentTask.type === "folder") {
-        await executeFolderScan(currentTask.urlLink, currentTask.folderId, currentTask.forceRescan);
+        if (!controllerMap.has(currentTask.folderId))
+          controllerMap.set(currentTask.folderId, new Map());
+        const tempController = new AbortController();
+        controllerMap.get(currentTask.folderId).set(currentTask.urlLink, tempController);
+        const tempSignal = tempController.signal;
+        await executeFolderScan(currentTask.urlLink, currentTask.folderId, currentTask.forceRescan, tempSignal);
       }
     } catch (err) {
       console.error("[background] Error executing scan task:", err);
+    }
+    finally {
+      // Clean up the controller after the scan is complete or aborted
+      if (currentTask.type === "folder" && controllerMap.has(currentTask.folderId)) {
+        controllerMap.get(currentTask.folderId).delete(currentTask.urlLink);
+        if (controllerMap.get(currentTask.folderId).size === 0) {
+          controllerMap.delete(currentTask.folderId);
+        }
+      }
     }
   }
 
@@ -634,7 +701,7 @@ async function executeSingleScan(urlLink, forceRescan = false) {
       requestJSON = await requestURL_Rescan(urlId);
     }
     if (!requestJSON || !requestJSON.data?.links?.self) return;
-    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self);
+    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self, null, null, null);
     if (!tempJSON || !tempJSON.data?.attributes?.stats) return;
     statsData = tempJSON.data.attributes.stats;
   } else if (!forceRescan && latestAnalysisJSON.data?.attributes?.last_analysis_date && getHoursAgo(latestAnalysisJSON.data.attributes.last_analysis_date) < 12) {
@@ -643,7 +710,7 @@ async function executeSingleScan(urlLink, forceRescan = false) {
   } else {
     const requestJSON = await requestURL_Rescan(urlId);
     if (!requestJSON || !requestJSON.data?.links?.self) return;
-    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self);
+    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self, null, null, null);
     if (!tempJSON || !tempJSON.data?.attributes?.stats) return;
     statsData = tempJSON.data.attributes.stats;
   }
@@ -667,7 +734,7 @@ async function executeSingleScan(urlLink, forceRescan = false) {
   );
 }
 
-async function executeFolderScan(urlLink, folderId, forceRescan = false) {
+async function executeFolderScan(urlLink, folderId, forceRescan = false, controllerSignal) {
   notifyUser("Scan Started", `Scanning ${urlLink} in background...`, "info", 4000, true);
 
   const { folderData } = await browser.storage.local.get("folderData");
@@ -684,31 +751,33 @@ async function executeFolderScan(urlLink, folderId, forceRescan = false) {
   }
 
   const urlId = getBase64CachedUrlId(urlLink);
-  const latestAnalysisJSON = await checkCachedUrlReport(urlId);
-  if (!latestAnalysisJSON) return;
+  const latestAnalysisJSON = await checkCachedUrlReport(urlId); // 1st scan type which can be ignored for link deletion purposes
+  if (!latestAnalysisJSON || controllerSignal?.aborted) return;
 
   let statsData;
 
   if (latestAnalysisJSON.notFound) {
-    let requestJSON = await submitNewUrlScan(urlLink);
+    let requestJSON = await submitNewUrlScan(urlLink); // This can also be ignored since it doesn't actually scan the link, it just returns the VirusTotal URL for the link.
+    if (controllerSignal?.aborted) return;
     if (!requestJSON || !requestJSON.data?.links?.self) {
-      requestJSON = await requestURL_Rescan(urlId);
+      requestJSON = await requestURL_Rescan(urlId); // Can be ignored since it's just returning a unique URl for the purpose of triggering a rescan in the following getRecentUrlReport()
+      if (controllerSignal?.aborted) return;
     }
     if (!requestJSON || !requestJSON.data?.links?.self) return;
-    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self);
+    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self, controllerSignal, urlLink, folderId); // The only scan type that will be needed to be interrupted is the rescan, since the other three are just checking for cached data and not actually scanning.
     if (!tempJSON || !tempJSON.data?.attributes?.stats) return;
     statsData = tempJSON.data.attributes.stats;
   } else if (!forceRescan && latestAnalysisJSON.data?.attributes?.last_analysis_date && getHoursAgo(latestAnalysisJSON.data.attributes.last_analysis_date) < 12) {
     statsData = latestAnalysisJSON.data.attributes.last_analysis_stats;
   } else {
     const requestJSON = await requestURL_Rescan(urlId);
-    if (!requestJSON || !requestJSON.data?.links?.self) return;
-    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self);
+    if (!requestJSON || !requestJSON.data?.links?.self || controllerSignal?.aborted) return;
+    const tempJSON = await getRecentUrlReport(requestJSON.data.links.self, controllerSignal, urlLink, folderId);
     if (!tempJSON || !tempJSON.data?.attributes?.stats) return;
     statsData = tempJSON.data.attributes.stats;
-  }
+  } // 4 different scan types
 
-  if (!statsData) return;
+  if (!statsData || controllerSignal?.aborted) return;
 
   entry.statsData = statsData;
   entry.lastScanTime = Date.now();

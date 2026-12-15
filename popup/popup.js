@@ -55,7 +55,6 @@ const scanResultCard = document.getElementById("scan-result-card");
 const scanVerdictBadge = document.getElementById("scan-verdict-badge"); // Initially hidden
 const scanResultStatus = document.getElementById("scan-result-status");
 const btnOpenVT = document.getElementById("btn-open-vt"); // Initially hidden
-// const scanResultDetails = document.getElementById("scan-result-details"); // Initially hidden
 const statMalicious = document.getElementById("stat-malicious");
 const statSuspicious = document.getElementById("stat-suspicious");
 const statUndetected = document.getElementById("stat-undetected");
@@ -77,6 +76,16 @@ const toastContainer = document.getElementById("toast-container");
    ========================================================================== */
 function showToast(title, message, type = "error", duration = 6000) {
   if (!toastContainer) return;
+
+  // Clear stale progress toasts when a scan is cancelled
+  if (title === "Scan Cancelled") {
+    toastContainer.querySelectorAll(".toast").forEach((existingToast) => {
+      const existingTitle = existingToast.querySelector(".toast-title")?.textContent;
+      if (existingTitle === "Poll Status" || existingTitle === "Scan Started") {
+        existingToast.remove();
+      }
+    });
+  }
 
   const toast = document.createElement("div");
   toast.className = `toast toast-${type}`;
@@ -134,7 +143,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ received: true });
     return true;
   }
-});
+}); //example of onMessage.addListener()
 
 /* ==========================================================================
    API KEY GUARD
@@ -429,6 +438,7 @@ function renderSidebar() {
       e.stopPropagation();
       deleteFolder(folder.id);
     });
+    // CHANGE: Need to also remove any links in scan queue, if any, that are from folder being deleted.
 
     // ── Assemble the folder button ──
     // appendChild() adds each child to the button in order:
@@ -673,14 +683,20 @@ function renderUrlList() {
     deleteBtn.className = "url-delete-btn";
     deleteBtn.innerHTML = `<img src="../icons/delete/tabler--circle-x-filled-32.png" class="url-delete-icon" alt="Remove URL">`;
     deleteBtn.title = "Remove URL";
-    deleteBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+    deleteBtn.addEventListener("click", async (e) => {
+      // e.preventDefault(); Likely don't need preventDefault() since it's not inside something like a form that defaults to submit.
+      await browser.runtime.sendMessage
+      ({
+        action: "cancelScan",
+        folderId: activeFolderId,
+        url_to_delete: urlLink
+      });
+      // e.stopPropagation(); // Can try to comment out and test, but this will likely be needed since it could trigger dropdown toggle or link click.
       deleteUrlFromFolder(urlLink);
     });
-
     actionsGroup.appendChild(dropdownBtn);
-    actionsGroup.appendChild(deleteBtn);
+    actionsGroup.appendChild(deleteBtn); // investigate parent of delete button
+    // Here we can see that the delete button is inside the actionsGroup and dropdown is a separate child from delete button, so stopPropagation is likely not needed.
 
     mainRow.appendChild(rescanBtn);
     mainRow.appendChild(lastScanTimeEl);
@@ -730,7 +746,7 @@ function renderUrlList() {
       } catch (err) {
         console.error("Failed to fetch report:", err);
       }
-    });
+    });// Rescan button click listener
 
     item.appendChild(mainRow);
     item.appendChild(detailsPanel);
@@ -786,7 +802,8 @@ function formatTimeAgo(timestampMs) {
  * @param {string} urlLink - The URL string to analyze
  * @param {HTMLElement} itemContainer - The .url-item DOM container box
  */
-async function scanAndPersistFolderUrl(urlLink, itemContainer, forceRescan = false) {
+async function scanAndPersistFolderUrl(urlLink, itemContainer, forceRescan = false) 
+{//  Scan function for folder links / folder URLs, sends message to background.js to handle the scan and persist the results.
   const folder = folderData.folders.find((f) => f.id === activeFolderId);
   if (!folder) return;
 
@@ -1040,7 +1057,6 @@ function navigateToUrl(folderId, url) {
 const panels = {
   folders: panelFolders,
   url_check: panelURL_Check,
-  // image: panelImage,
 };
 
 tabButtons.forEach((btn) => {
