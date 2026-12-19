@@ -438,7 +438,6 @@ function renderSidebar() {
       e.stopPropagation();
       deleteFolder(folder.id);
     });
-    // CHANGE: Need to also remove any links in scan queue, if any, that are from folder being deleted.
 
     // ── Assemble the folder button ──
     // appendChild() adds each child to the button in order:
@@ -531,9 +530,15 @@ async function deleteFolder(folderId) {
   }
 
   // Proceed with deletion if the user clicked OK
+  await browser.runtime.sendMessage
+  ({
+    action: "deleteFolderUrlsFromScanQueue",
+    folderId: activeFolderId
+  });
+
   folderData.folders = folderData.folders.filter((f) => f.id !== folderId);
   await saveFolderData();
-
+  
   // If the deleted folder was the one being viewed, fall back to General
   // I should change this to select the next folder if possible, else the previous one. If no folder exists, 
   // then change text to the right to say something like "No folders exist"

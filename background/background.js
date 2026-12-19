@@ -329,7 +329,7 @@ async function saveUrlToFolder(folderId, url) {
 //   sender       → info about who sent it (tab id, url, etc.)
 //   sendResponse → (callback style) call this to reply synchronously;
 //                   OR return a Promise to reply asynchronously
-browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+browser.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
 
     // Rebuild context menus when the user changes the menu mode in settings.
     if (message.action === "rebuildMenus") {
@@ -387,6 +387,40 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       }
       return;
+    }
+
+    if (message.action === "deleteFolderUrlsFromScanQueue") 
+    {
+      const { folderData } = await browser.storage.local.get("folderData");
+      const folders = folderData?.folders || [];
+      const folderToDelete = folders.find((f) => f.id === message.folderId);
+      // console.log("folderToDelete:", folderToDelete);
+      // console.log(`folderToDelete.urls.length: ${folderToDelete.urls.length}`);
+      for (let i = folderToDelete.urls.length - 1; i >= 0; i--) 
+      {
+        const currentURL = folderToDelete.urls[i].link;
+        const scanIndex = scanQueue.findIndex((task) => task.urlLink === currentURL && task.folderId === message.folderId && task.type === "folder");
+        // console.log(`Checking ${currentURL} in scanQueue for folder deletion. Scan index is ${scanIndex}.`);
+        if (scanIndex !== -1)
+        {
+          // console.log(`Removing ${currentURL} from scanQueue due to folder deletion.`);
+          scanQueue.splice(scanIndex, 1); // remove link of deleted folder from scanQueue
+        }
+        const controller = controllerMap.get(message.folderId)?.get(currentURL);
+        if (controller) 
+        {
+          // console.log(`Aborting scan for ${currentURL} due to folder deletion.`);
+          controller.abort();
+          notifyUser(
+            "Scan Cancelled",
+            `The scan for ${currentURL} was cancelled due to link deletion.`,
+            "info",
+            5000,
+            false
+          );
+          controllerMap.get(message.folderId)?.delete(currentURL);
+        }
+      }// Won't notify that links were removed from scan queue. User should be able to assume since link deletion causes scan cancellation.
     }
 });
 
