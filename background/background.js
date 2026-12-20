@@ -779,12 +779,12 @@ async function executeSingleScan(urlLink, forceRescan = false) {
 async function executeFolderScan(urlLink, folderId, forceRescan = false, controllerSignal) {
   notifyUser("Scan Started", `Scanning ${urlLink} in background...`, "info", 4000, true);
 
-  const { folderData } = await browser.storage.local.get("folderData");
-  const folders = folderData?.folders || [];
-  const folder = folders.find((f) => f.id === folderId);
+  let { folderData } = await browser.storage.local.get("folderData");
+  let folders = folderData?.folders || [];
+  let folder = folders.find((f) => f.id === folderId);
   if (!folder) return;
 
-  const entry = folder.urls.find((e) => e.link === urlLink);
+  let entry = folder.urls.find((e) => e.link === urlLink);
   if (!entry) return;
 
   if (!forceRescan && entry.lastScanTime && getHoursAgo(Math.floor(entry.lastScanTime / 1000)) < 12) {
@@ -821,9 +821,17 @@ async function executeFolderScan(urlLink, folderId, forceRescan = false, control
 
   if (!statsData || controllerSignal?.aborted) return;
 
+  ({ folderData } = await browser.storage.local.get("folderData"));
+  folders = folderData?.folders || [];
+  folder = folders.find((f) => f.id === folderId);
+  if (!folder) return;
+
+  entry = folder.urls.find((e) => e.link === urlLink);
+  if (!entry) return;
   entry.statsData = statsData;
   entry.lastScanTime = Date.now();
-  await browser.storage.local.set({ folderData });
+  await browser.storage.local.set({ folderData }); // This is likely the culprit behind actions not persisting during a folder scan
+  // The folderData being set here is from before the scan happened.
 
   notifyUser(
     "Scan Complete",
