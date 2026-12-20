@@ -501,6 +501,14 @@ function getHoursAgo(unixTimestamp) {
   return Math.floor(difference / 3600);
 }
 
+/**
+ * Centralized fetch helper for VirusTotal API requests with graceful error handling.
+ * Handles 429 Rate Limiting, 401/403 Invalid API Keys, 404 Cache Misses, 5xx Server Outages, and Network drops.
+ *
+ * @param {string} url - API Endpoint URL
+ * @param {object} options - Fetch options object
+ * @returns {Promise<object|null>} JSON response object, or null on handled error
+ */
 async function fetchVirusTotal(url, options, controllerSignal) {
   try {
     const response = await fetch(url, { ...options, ...(controllerSignal ? { signal: controllerSignal } : {}) } );

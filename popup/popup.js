@@ -151,29 +151,29 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
    If no key has been saved yet, it fires a toast explaining the problem
    and returns null — callers should check for null and abort the scan.
    ========================================================================== */
-async function getApiKey() {
-  const apiKey = (await browser.storage.local.get("virusTotalApiKey")).virusTotalApiKey ?? "";
-  if (!apiKey) {
-    showToast(
-      "No API Key Set",
-      `A VirusTotal API key is required to scan URLs. ` +
-      `<a href="#" id="toast-open-settings">Open Settings</a> to add your key, ` +
-      `or <a href="https://docs.virustotal.com/docs/please-give-me-an-api-key" target="_blank" rel="noopener noreferrer">get a free key here</a>.`,
-      "error",
-      0 // stays until dismissed, because action is required
-    );
-    // Wire the inline "Open Settings" link inside the toast
-    const settingsLink = toastContainer.querySelector("#toast-open-settings");
-    if (settingsLink) {
-      settingsLink.addEventListener("click", (e) => {
-        e.preventDefault();
-        browser.runtime.openOptionsPage();
-      });
-    }
-    return null;
-  }
-  return apiKey;
-}
+// async function getApiKey() {
+//   const apiKey = (await browser.storage.local.get("virusTotalApiKey")).virusTotalApiKey ?? "";
+//   if (!apiKey) {
+//     showToast(
+//       "No API Key Set",
+//       `A VirusTotal API key is required to scan URLs. ` +
+//       `<a href="#" id="toast-open-settings">Open Settings</a> to add your key, ` +
+//       `or <a href="https://docs.virustotal.com/docs/please-give-me-an-api-key" target="_blank" rel="noopener noreferrer">get a free key here</a>.`,
+//       "error",
+//       0 // stays until dismissed, because action is required
+//     );
+//     // Wire the inline "Open Settings" link inside the toast
+//     const settingsLink = toastContainer.querySelector("#toast-open-settings");
+//     if (settingsLink) {
+//       settingsLink.addEventListener("click", (e) => {
+//         e.preventDefault();
+//         browser.runtime.openOptionsPage();
+//       });
+//     }
+//     return null;
+//   }
+//   return apiKey;
+// }
 
 /* ==========================================================================
    STATE
@@ -280,17 +280,17 @@ async function saveFolderData() {
   }
 }
 
-async function persistStatsDataForUrl(link, statsData) {
-  const folder = folderData.folders.find((f) => f.id === activeFolderId);
-  if (!folder) return;
+// async function persistStatsDataForUrl(link, statsData) {
+//   const folder = folderData.folders.find((f) => f.id === activeFolderId);
+//   if (!folder) return;
 
-  const entry = folder.urls.find((e) => e.link === link);
-  if (entry) {
-    entry.statsData = statsData;
-    entry.lastScanTime = Date.now(); // Store the current timestamp
-    await saveFolderData();
-  }
-}
+//   const entry = folder.urls.find((e) => e.link === link);
+//   if (entry) {
+//     entry.statsData = statsData;
+//     entry.lastScanTime = Date.now(); // Store the current timestamp
+//     await saveFolderData();
+//   }
+// }
 
 async function saveActiveTab(tabId) {
   try {
@@ -538,7 +538,7 @@ async function deleteFolder(folderId) {
 
   folderData.folders = folderData.folders.filter((f) => f.id !== folderId);
   await saveFolderData();
-  
+
   // If the deleted folder was the one being viewed, fall back to General
   // I should change this to select the next folder if possible, else the previous one. If no folder exists, 
   // then change text to the right to say something like "No folders exist"
@@ -744,6 +744,7 @@ function renderUrlList() {
     });
 
     // Re-scan button click listener
+    // Scan event 1
     rescanBtn.addEventListener("click", async (e) => {
       try {
         const itemContainer = e.currentTarget.closest(".url-item");
@@ -1118,6 +1119,7 @@ btnURL_Check.addEventListener("click", async () => {
  * @param {string} url - The web address (e.g., "https://example.com/page")
  * @returns {string} The formatted url_id string required by VirusTotal
  */
+// Duplicate function that also exists in background.js
 function getBase64CachedUrlId(url) {
   // Step 1: Convert the URL string to UTF-8 bytes (handles special characters safely)
   const utf8Bytes = new TextEncoder().encode(url);
@@ -1135,29 +1137,30 @@ function getBase64CachedUrlId(url) {
     .replace(/\//g, "_");
 }
 
-function getLocalTime(unixTimestamp) {
-  // 1. Extract the raw Unix timestamp from the VirusTotal API response
-  // const unixTimestamp = response.data.attributes.date; // e.g. 1785116731
+// function getLocalTime(unixTimestamp) {
+//   // 1. Extract the raw Unix timestamp from the VirusTotal API response
+//   // const unixTimestamp = response.data.attributes.date; // e.g. 1785116731
 
-  // 2. Convert seconds to milliseconds and pass to Date constructor
-  const dateObject = new Date(unixTimestamp * 1000);
+//   // 2. Convert seconds to milliseconds and pass to Date constructor
+//   const dateObject = new Date(unixTimestamp * 1000);
 
-  // 3. Format as a readable local date and time string
-  const localTimeString = dateObject.toLocaleString();
+//   // 3. Format as a readable local date and time string
+//   const localTimeString = dateObject.toLocaleString();
 
-  return localTimeString;
-  // Output on your device (e.g.): "7/26/2026, 6:45:31 PM" (in your local timezone)
+//   return localTimeString;
+//   // Output on your device (e.g.): "7/26/2026, 6:45:31 PM" (in your local timezone)
 
-}
+// }
 
-function getSecondsAgo(unixTimestamp) {
-  // 1. Extract the raw Unix timestamp from the VirusTotal API response
-  // const unixTimestamp = response.data.attributes.date; // e.g. 1785116731
-  // const ms = Date.now() - unixTimestamp;
-  const currentSeconds = Math.floor(Date.now() / 1000);
-  const difference = currentSeconds - unixTimestamp;
-}
+// function getSecondsAgo(unixTimestamp) {
+//   // 1. Extract the raw Unix timestamp from the VirusTotal API response
+//   // const unixTimestamp = response.data.attributes.date; // e.g. 1785116731
+//   // const ms = Date.now() - unixTimestamp;
+//   const currentSeconds = Math.floor(Date.now() / 1000);
+//   const difference = currentSeconds - unixTimestamp;
+// }
 
+// Duplicate function that also exists in background.js
 function getHoursAgo(unixTimestamp) {
   const currentSeconds = Math.floor(Date.now() / 1000);
   const difference = currentSeconds - unixTimestamp;
@@ -1174,144 +1177,144 @@ function getHoursAgo(unixTimestamp) {
  * @param {object} options - Fetch options object
  * @returns {Promise<object|null>} JSON response object, or null on handled error
  */
-async function fetchVirusTotal(url, options) {
-  try {
-    const response = await fetch(url, options);
+// async function fetchVirusTotal(url, options) {
+//   try {
+//     const response = await fetch(url, options);
 
-    if (response.status === 429) {
-      showToast(
-        "Rate Limit Exceeded",
-        "VirusTotal free API rate limit reached (4 requests/min max). Please wait a minute before retrying.",
-        "warning",
-        8000
-      );
-      return null;
-    }
+//     if (response.status === 429) {
+//       showToast(
+//         "Rate Limit Exceeded",
+//         "VirusTotal free API rate limit reached (4 requests/min max). Please wait a minute before retrying.",
+//         "warning",
+//         8000
+//       );
+//       return null;
+//     }
 
-    if (response.status === 401 || response.status === 403) {
-      showToast(
-        "Invalid API Key",
-        "Your VirusTotal API key was rejected. <a href='#' id='toast-open-settings'>Open Settings</a> to verify your key.",
-        "error",
-        0
-      );
-      const settingsLink = toastContainer.querySelector("#toast-open-settings");
-      if (settingsLink) {
-        settingsLink.addEventListener("click", (e) => {
-          e.preventDefault();
-          browser.runtime.openOptionsPage();
-        });
-      }
-      return null;
-    }
+//     if (response.status === 401 || response.status === 403) {
+//       showToast(
+//         "Invalid API Key",
+//         "Your VirusTotal API key was rejected. <a href='#' id='toast-open-settings'>Open Settings</a> to verify your key.",
+//         "error",
+//         0
+//       );
+//       const settingsLink = toastContainer.querySelector("#toast-open-settings");
+//       if (settingsLink) {
+//         settingsLink.addEventListener("click", (e) => {
+//           e.preventDefault();
+//           browser.runtime.openOptionsPage();
+//         });
+//       }
+//       return null;
+//     }
 
-    if (response.status === 404) {
-      return { notFound: true };
-    }
+//     if (response.status === 404) {
+//       return { notFound: true };
+//     }
 
-    if (!response.ok) {
-      showToast(
-        "VirusTotal Service Error",
-        `VirusTotal servers returned HTTP status ${response.status}. Please try again later.`,
-        "error",
-        7000
-      );
-      return null;
-    }
+//     if (!response.ok) {
+//       showToast(
+//         "VirusTotal Service Error",
+//         `VirusTotal servers returned HTTP status ${response.status}. Please try again later.`,
+//         "error",
+//         7000
+//       );
+//       return null;
+//     }
 
-    const data = await response.json();
-    return data;
-  } catch (err) {
-    console.error("[VirusTotal API Fetch Error]:", err);
-    showToast(
-      "Network Error",
-      "Unable to connect to VirusTotal. Please check your internet connection.",
-      "error",
-      7000
-    );
-    return null;
-  }
-}
+//     const data = await response.json();
+//     return data;
+//   } catch (err) {
+//     console.error("[VirusTotal API Fetch Error]:", err);
+//     showToast(
+//       "Network Error",
+//       "Unable to connect to VirusTotal. Please check your internet connection.",
+//       "error",
+//       7000
+//     );
+//     return null;
+//   }
+// }
 
-async function checkCachedUrlReport(urlId) {
-  const apiKey = await getApiKey();
-  if (!apiKey) return null;
+// async function checkCachedUrlReport(urlId) {
+//   const apiKey = await getApiKey();
+//   if (!apiKey) return null;
 
-  const options = {
-    method: "GET",
-    headers: {
-      accept: "application/json",
-      "x-apikey": apiKey
-    }
-  };
+//   const options = {
+//     method: "GET",
+//     headers: {
+//       accept: "application/json",
+//       "x-apikey": apiKey
+//     }
+//   };
 
-  return await fetchVirusTotal(`https://www.virustotal.com/api/v3/urls/${urlId}`, options);
-}
+//   return await fetchVirusTotal(`https://www.virustotal.com/api/v3/urls/${urlId}`, options);
+// }
 
-async function requestURL_Rescan(urlId) {
-  const apiKey = await getApiKey();
-  if (!apiKey) return null;
+// async function requestURL_Rescan(urlId) {
+//   const apiKey = await getApiKey();
+//   if (!apiKey) return null;
 
-  const options = {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "x-apikey": apiKey
-    }
-  };
+//   const options = {
+//     method: "POST",
+//     headers: {
+//       accept: "application/json",
+//       "x-apikey": apiKey
+//     }
+//   };
 
-  return await fetchVirusTotal(`https://www.virustotal.com/api/v3/urls/${urlId}/analyse`, options);
-}
+//   return await fetchVirusTotal(`https://www.virustotal.com/api/v3/urls/${urlId}/analyse`, options);
+// }
 
-async function getRecentUrlReport(urlToFetch) {
-  const apiKey = await getApiKey();
-  if (!apiKey) return null;
+// async function getRecentUrlReport(urlToFetch) {
+//   const apiKey = await getApiKey();
+//   if (!apiKey) return null;
 
-  const options = {
-    method: "GET",
-    headers: {
-      accept: "application/json",
-      "x-apikey": apiKey
-    }
-  };
+//   const options = {
+//     method: "GET",
+//     headers: {
+//       accept: "application/json",
+//       "x-apikey": apiKey
+//     }
+//   };
 
-  const MAX_ATTEMPTS = 10;
-  const POLL_INTERVAL_MS = 20000;
-  const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+//   const MAX_ATTEMPTS = 10;
+//   const POLL_INTERVAL_MS = 20000;
+//   const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const data = await fetchVirusTotal(urlToFetch, options);
-    if (!data) return null;
+//   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+//     const data = await fetchVirusTotal(urlToFetch, options);
+//     if (!data) return null;
 
-    const status = data?.data?.attributes?.status;
+//     const status = data?.data?.attributes?.status;
 
-    if (status === "completed") {
-      showToast(
-        "Poll Complete",
-        `Analysis completed after ${attempt} attempt(s).`,
-        "info"
-      );
-      return data;
-    }
+//     if (status === "completed") {
+//       showToast(
+//         "Poll Complete",
+//         `Analysis completed after ${attempt} attempt(s).`,
+//         "info"
+//       );
+//       return data;
+//     }
 
-    if (attempt < MAX_ATTEMPTS) {
-      showToast(
-        "Poll Status",
-        `(Attempt ${attempt}/${MAX_ATTEMPTS}) | Status: ${status} | Waiting ${POLL_INTERVAL_MS / 1000}s before next check...`,
-        "info",
-        POLL_INTERVAL_MS
-      );
-      await wait(POLL_INTERVAL_MS);
-    }
-  }
+//     if (attempt < MAX_ATTEMPTS) {
+//       showToast(
+//         "Poll Status",
+//         `(Attempt ${attempt}/${MAX_ATTEMPTS}) | Status: ${status} | Waiting ${POLL_INTERVAL_MS / 1000}s before next check...`,
+//         "info",
+//         POLL_INTERVAL_MS
+//       );
+//       await wait(POLL_INTERVAL_MS);
+//     }
+//   }
 
-  showToast(
-    "Scan Timeout",
-    `VirusTotal scan did not complete after ${MAX_ATTEMPTS} attempts.`,
-    "error"
-  );
-  return null;
-}
+//   showToast(
+//     "Scan Timeout",
+//     `VirusTotal scan did not complete after ${MAX_ATTEMPTS} attempts.`,
+//     "error"
+//   );
+//   return null;
+// }
 
 function updateScanResultsUI(statsData, urlId) { // Need to make changes here as well
   // URL Object uses `last_analysis_stats`, Analysis Object uses `stats`.
